@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.streamlit/secrets.toml
+.env
+*.log
+.DS_Store
+.idea/
+*.exe
+*.tif
+*.tiff
+*.aux.xml
+*.qgz
+
+Chennai_Ocean_Water_Mask_2024_CSV.csv
+Chennai_Ocean_Water_Mask_2025_CSV.csv
+Chennai_Ocean_Water_Mask_2024_CSV (1).csv

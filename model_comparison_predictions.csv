@@ -1,0 +1,13 @@
+segment_id,date,actual_position_m,model_name,predicted_position_m,absolute_error_m
+Chennai,2024-01-01,92,Linear Regression,92.0,0.0
+Chennai,2025-01-01,90,Linear Regression,90.0,0.0
+Chennai,2024-01-01,92,Random Forest,94.86666666666666,2.86666666666666
+Chennai,2025-01-01,90,Random Forest,94.86666666666666,4.86666666666666
+Cuddalore,2024-01-01,140,Linear Regression,139.5,0.5
+Cuddalore,2025-01-01,137,Linear Regression,136.90000000000055,0.0999999999994543
+Cuddalore,2024-01-01,140,Random Forest,143.22666666666666,3.2266666666666595
+Cuddalore,2025-01-01,137,Random Forest,143.22666666666666,6.2266666666666595
+Nagapattinam,2024-01-01,188,Linear Regression,188.0,0.0
+Nagapattinam,2025-01-01,185,Linear Regression,185.0,0.0
+Nagapattinam,2024-01-01,188,Random Forest,192.3,4.300000000000011
+Nagapattinam,2025-01-01,185,Random Forest,192.3,7.300000000000011
