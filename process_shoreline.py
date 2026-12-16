@@ -2,94 +2,33 @@
 import pandas as pd
 import glob
 import os
-import numpy as np
 
 # ============================================================
 # AI-Based Coastal Erosion Prediction and Monitoring System
-# Tamil Nadu Coastline - Shoreline Boundary Processing
+# Chennai - Shoreline Boundary Processing
 # ============================================================
 
 folder = os.path.dirname(os.path.abspath(__file__))
 
-# ------------------------------------------------------------
-# SETTINGS
-# ------------------------------------------------------------
-
-# Yearly Earth Engine CSV files
 file_pattern = os.path.join(folder, "Chennai_Coast_20*.csv")
 
-# Approximate Chennai coast reference longitude.
-# Used only to select the first year's candidate.
-coast_reference_longitude = 80.29
-
-# Maximum allowed shoreline movement between consecutive years.
-# If movement exceeds this, selection is flagged as uncertain.
+edge_check_points = 15
+min_continuous_water_points = 5
 max_annual_movement_m = 100
 
-# Output files
 combined_file = os.path.join(
-    folder,
-    "Chennai_Coast_Combined.csv"
+    folder, "Chennai_Coast_Combined.csv"
 )
 
 candidate_file = os.path.join(
-    folder,
-    "shoreline_boundary_candidates.csv"
+    folder, "shoreline_boundary_candidates.csv"
 )
 
 trend_file = os.path.join(
-    folder,
-    "shoreline_yearly_trend.csv"
+    folder, "shoreline_yearly_trend.csv"
 )
 
-
-# ============================================================
-# STEP 1: COMBINE YEARLY CSV FILES
-# ============================================================
-
-files = glob.glob(file_pattern)
-
-if not files:
-    raise FileNotFoundError(
-        "No yearly Chennai CSV files found!\n"
-        "Expected files like Chennai_Coast_2020.csv"
-    )
-
-data_list = []
-
-for file in files:
-    print("Reading:", os.path.basename(file))
-
-    df = pd.read_csv(file)
-
-    required_columns = [
-        "MNDWI",
-        "distance_m",
-        "latitude",
-        "longitude",
-        "water",
-        "year"
-    ]
-
-    missing_columns = [
-        col for col in required_columns
-        if col not in df.columns
-    ]
-
-    if missing_columns:
-        raise ValueError(
-            f"Missing columns in {os.path.basename(file)}: "
-            f"{missing_columns}"
-        )
-
-    data_list.append(df)
-
-data = pd.concat(data_list, ignore_index=True)
-
-data = data.drop_duplicates()
-
-# Convert important columns to numeric
-numeric_columns = [
+required_columns = [
     "MNDWI",
     "distance_m",
     "latitude",
@@ -98,13 +37,49 @@ numeric_columns = [
     "year"
 ]
 
-for col in numeric_columns:
-    data[col] = pd.to_numeric(
-        data[col],
-        errors="coerce"
+
+# ============================================================
+# STEP 1: LOAD AND COMBINE DATA
+# ============================================================
+
+files = sorted(glob.glob(file_pattern))
+
+if not files:
+    raise FileNotFoundError(
+        "No Chennai_Coast_20XX.csv files found."
     )
 
-# Remove rows with missing core values
+data_list = []
+
+for file in files:
+
+    print("Reading:", os.path.basename(file))
+
+    df = pd.read_csv(file)
+
+    missing = [
+        col for col in required_columns
+        if col not in df.columns
+    ]
+
+    if missing:
+        raise ValueError(
+            f"Missing columns in {os.path.basename(file)}: {missing}"
+        )
+
+    for col in required_columns:
+        df[col] = pd.to_numeric(
+            df[col],
+            errors="coerce"
+        )
+
+    data_list.append(df)
+
+data = pd.concat(
+    data_list,
+    ignore_index=True
+)
+
 data = data.dropna(
     subset=[
         "distance_m",
@@ -115,27 +90,31 @@ data = data.dropna(
     ]
 )
 
-# Water classification should be binary: 0 or 1
-data = data[data["water"].isin([0, 1])]
+data = data[
+    data["water"].isin([0, 1])
+].copy()
 
-# Sort data
+data["water"] = data["water"].astype(int)
+data["year"] = data["year"].astype(int)
+
+data = data.drop_duplicates()
+
 data = data.sort_values(
     ["year", "distance_m"]
-)
+).reset_index(drop=True)
 
 data.to_csv(
     combined_file,
     index=False
 )
 
-print("\nYearly CSV files combined successfully!")
-print("Total valid records:", len(data))
-print("Years available:", sorted(data["year"].unique()))
-print("Saved:", combined_file)
+print("\nCombined data saved:", combined_file)
+print("Total records:", len(data))
+print("Years:", sorted(data["year"].unique()))
 
 
 # ============================================================
-# STEP 2: DETECT LAND-WATER TRANSITIONS
+# STEP 2: DETECT ALL TRANSITIONS
 # ============================================================
 
 results = []
@@ -144,260 +123,252 @@ for year, group in data.groupby("year"):
 
     group = group.sort_values(
         "distance_m"
-    ).copy()
-
-    # If multiple rows have same distance, keep one row
-    group = group.drop_duplicates(
+    ).drop_duplicates(
         subset=["distance_m"],
         keep="first"
-    )
+    ).reset_index(drop=True)
 
-    # Need at least two points to detect a transition
     if len(group) < 2:
-        print(
-            f"Warning: Not enough valid points for year {year}"
-        )
         continue
 
-    # Previous water class and previous distance
-    group["previous_water"] = (
-        group["water"].shift(1)
-    )
+    for i in range(1, len(group)):
 
-    group["previous_distance_m"] = (
-        group["distance_m"].shift(1)
-    )
+        previous_row = group.iloc[i - 1]
+        current_row = group.iloc[i]
 
-    group["previous_longitude"] = (
-        group["longitude"].shift(1)
-    )
+        previous_water = int(previous_row["water"])
+        current_water = int(current_row["water"])
 
-    group["previous_latitude"] = (
-        group["latitude"].shift(1)
-    )
+        if previous_water == current_water:
+            continue
 
-    # Ignore first row because it has no previous point
-    group = group.dropna(
-        subset=["previous_water"]
-    )
-
-    # Detect only adjacent land-water transitions
-    boundary = group[
-        group["water"] != group["previous_water"]
-    ].copy()
-
-    for _, row in boundary.iterrows():
-
-        # Estimate boundary location between two samples
         midpoint_distance = (
-            row["distance_m"]
-            + row["previous_distance_m"]
+            previous_row["distance_m"]
+            + current_row["distance_m"]
         ) / 2
 
         midpoint_longitude = (
-            row["longitude"]
-            + row["previous_longitude"]
+            previous_row["longitude"]
+            + current_row["longitude"]
         ) / 2
 
         midpoint_latitude = (
-            row["latitude"]
-            + row["previous_latitude"]
+            previous_row["latitude"]
+            + current_row["latitude"]
         ) / 2
+
+        transition_type = (
+            "Land to Water"
+            if previous_water == 0 and current_water == 1
+            else "Water to Land"
+        )
 
         results.append({
             "year": int(year),
+            "boundary_distance_m": midpoint_distance,
+            "longitude": midpoint_longitude,
+            "latitude": midpoint_latitude,
+            "previous_water": previous_water,
+            "current_water": current_water,
+            "transition_type": transition_type,
 
-            "boundary_distance_m":
-                midpoint_distance,
-
-            "longitude":
-                midpoint_longitude,
-
-            "latitude":
-                midpoint_latitude,
-
-            "previous_water":
-                int(row["previous_water"]),
-
-            "current_water":
-                int(row["water"]),
-
-            "transition_type":
-                "Land to Water"
-                if row["previous_water"] == 0
-                and row["water"] == 1
-                else "Water to Land"
+            # Actual index of the water-side sample
+            "water_point_index": i
         })
 
 
 # ============================================================
-# STEP 3: SAVE ALL BOUNDARY CANDIDATES
+# STEP 3: SAVE ALL CANDIDATES
 # ============================================================
 
 result = pd.DataFrame(results)
 
 if result.empty:
     raise ValueError(
-        "No land-water transitions detected!\n"
-        "Please check the water classification in the CSV files."
+        "No water-land transitions detected."
     )
 
 result = result.sort_values(
     ["year", "boundary_distance_m"]
-)
+).reset_index(drop=True)
 
 result.to_csv(
     candidate_file,
     index=False
 )
 
-print("\nBoundary candidates created!")
+print("\nBoundary candidates saved:", candidate_file)
 print("Total candidates:", len(result))
-print("Saved:", candidate_file)
-
-print("\nCandidate preview:")
-print(result.head(10))
 
 
 # ============================================================
-# STEP 4: SELECT A CONSISTENT YEARLY SHORELINE CANDIDATE
+# STEP 4: VERIFY EASTERN EDGE AND SELECT CANDIDATE
 # ============================================================
 
 selected_rows = []
 
-previous_selected_distance = None
+for year in sorted(data["year"].unique()):
 
-years = sorted(
-    result["year"].unique()
-)
+    year_data = data[
+        data["year"] == year
+    ].sort_values(
+        "distance_m"
+    ).reset_index(drop=True)
 
-for year in years:
+    edge = year_data.tail(
+        edge_check_points
+    )
 
-    year_candidates = result[
-        result["year"] == year
-    ].copy()
+    edge_water_count = int(
+        edge["water"].sum()
+    )
 
-    if year_candidates.empty:
+    if edge["MNDWI"].notna().any():
+        edge_mndwi_median = edge["MNDWI"].median()
+    else:
+        edge_mndwi_median = float("nan")
+
+    edge_passed = (
+        len(edge) == edge_check_points
+        and edge_water_count == edge_check_points
+        and pd.notna(edge_mndwi_median)
+        and edge_mndwi_median > 0
+    )
+
+    print(f"\nYEAR: {year}")
+    print(
+        f"Eastern edge water: "
+        f"{edge_water_count}/{len(edge)}"
+    )
+
+    if not edge_passed:
+        print("Eastern edge verification FAILED.")
         continue
 
-    if previous_selected_distance is None:
+    print("Eastern edge verification PASSED.")
 
-        # First year:
-        # Select candidate nearest approximate coast longitude
-        year_candidates["reference_difference"] = abs(
-            year_candidates["longitude"]
-            - coast_reference_longitude
+    year_candidates = result[
+        (result["year"] == year)
+        & (result["transition_type"] == "Land to Water")
+    ].copy()
+
+    valid_candidates = []
+
+    for _, candidate in year_candidates.iterrows():
+
+        water_index = int(
+            candidate["water_point_index"]
         )
 
-        chosen = year_candidates.sort_values(
-            "reference_difference"
-        ).iloc[0].copy()
+        # Start at the actual water-side sample,
+        # not the midpoint's nearest sample.
+        eastern_section = year_data.iloc[
+            water_index:
+        ]
 
-        selection_status = (
-            "Initial selection - reference based"
+        continuous_water_count = int(
+            (eastern_section["water"] == 1).sum()
         )
 
-    else:
-
-        # Later years:
-        # Prefer candidate closest to previous year's position
-        year_candidates["movement_from_previous_m"] = abs(
-            year_candidates["boundary_distance_m"]
-            - previous_selected_distance
+        continuous_to_edge = (
+            len(eastern_section) >= min_continuous_water_points
+            and (eastern_section["water"] == 1).all()
         )
 
-        year_candidates = year_candidates.sort_values(
-            "movement_from_previous_m"
+        if continuous_to_edge:
+
+            valid_candidates.append({
+                "candidate": candidate,
+                "continuous_water_points": continuous_water_count
+            })
+
+    if not valid_candidates:
+        print(
+            "No valid continuous eastern water boundary found."
         )
+        continue
 
-        chosen = year_candidates.iloc[0].copy()
+    # Select the easternmost valid Land-to-Water transition.
+    chosen_entry = max(
+        valid_candidates,
+        key=lambda item: item["candidate"]["boundary_distance_m"]
+    )
 
-        movement = abs(
-            chosen["boundary_distance_m"]
-            - previous_selected_distance
-        )
+    chosen = chosen_entry["candidate"]
 
-        if movement <= max_annual_movement_m:
+    continuous_count = chosen_entry[
+        "continuous_water_points"
+    ]
 
-            selection_status = (
-                "Selected - within movement threshold"
-            )
-
-        else:
-
-            selection_status = (
-                "UNCERTAIN - exceeds movement threshold"
-            )
+    print("Selected boundary:")
+    print(
+        f"Distance: {chosen['boundary_distance_m']:.2f} m"
+    )
+    print(
+        f"Longitude: {chosen['longitude']:.6f}"
+    )
+    print(
+        f"Continuous water points: {continuous_count}"
+    )
 
     selected_rows.append({
         "year": int(year),
-
-        "boundary_distance_m":
-            chosen["boundary_distance_m"],
-
-        "longitude":
-            chosen["longitude"],
-
-        "latitude":
-            chosen["latitude"],
-
-        "transition_type":
-            chosen["transition_type"],
-
-        "selection_status":
-            selection_status
+        "boundary_distance_m": chosen["boundary_distance_m"],
+        "longitude": chosen["longitude"],
+        "latitude": chosen["latitude"],
+        "transition_type": chosen["transition_type"],
+        "edge_water_points": edge_water_count,
+        "edge_check_points": len(edge),
+        "edge_mndwi_median": edge_mndwi_median,
+        "continuous_water_points_to_east": continuous_count,
+        "selection_status": (
+            "Selected - continuous eastern water verified"
+        )
     })
 
-    previous_selected_distance = (
-        chosen["boundary_distance_m"]
+
+# ============================================================
+# STEP 5: CALCULATE YEARLY MOVEMENT
+# ============================================================
+
+selected = pd.DataFrame(selected_rows)
+
+if selected.empty:
+    raise ValueError(
+        "No valid shoreline candidates selected."
     )
-
-
-# ============================================================
-# STEP 5: CALCULATE YEARLY SHORELINE MOVEMENT
-# ============================================================
-
-selected = pd.DataFrame(
-    selected_rows
-)
 
 selected = selected.sort_values(
     "year"
-)
+).reset_index(drop=True)
+
+selected["previous_year"] = selected["year"].shift(1)
 
 selected["change_m"] = (
     selected["boundary_distance_m"].diff()
 )
 
-selected["previous_year"] = (
-    selected["year"].shift(1)
+selected["movement_status"] = selected.apply(
+    lambda row:
+        "First year - no comparison"
+        if pd.isna(row["change_m"])
+        else
+        "Within movement threshold"
+        if abs(row["change_m"]) <= max_annual_movement_m
+        else
+        "UNCERTAIN - exceeds movement threshold",
+    axis=1
 )
-
-selected["movement_status"] = (
-    selected["change_m"].apply(
-        lambda x:
-            "First year - no comparison"
-            if pd.isna(x)
-            else
-            "Movement detected"
-            if x != 0
-            else
-            "No measured movement"
-    )
-)
-
-# This is movement along the sampled transect,
-# not automatically a scientifically confirmed erosion rate.
 
 selected["interpretation_note"] = (
-    "Transect boundary movement; "
-    "erosion/accretion direction requires "
-    "validated transect orientation and imagery"
+    "Candidate boundary movement along one sampled transect. "
+    "Not a confirmed coastline-wide erosion or accretion rate. "
+    "Requires satellite imagery and tidal validation."
 )
 
 
 # ============================================================
-# STEP 6: SAVE YEARLY TREND
+# STEP 6: SAVE FINAL TREND
 # ============================================================
 
 selected.to_csv(
@@ -405,10 +376,22 @@ selected.to_csv(
     index=False
 )
 
-print("\nYearly shoreline movement file created!")
-print("Saved:", trend_file)
+print("\n========== FINAL YEARLY RESULTS ==========")
 
-print("\nFinal yearly results:")
-print(selected)
+print(
+    selected[
+        [
+            "year",
+            "boundary_distance_m",
+            "longitude",
+            "edge_water_points",
+            "continuous_water_points_to_east",
+            "change_m",
+            "movement_status"
+        ]
+    ].to_string(index=False)
+)
 
+print("\nSaved:", trend_file)
+print("All candidates:", candidate_file)
 print("\nPROCESS COMPLETED SUCCESSFULLY!")
