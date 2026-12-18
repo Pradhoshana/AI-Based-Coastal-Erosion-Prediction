@@ -1,0 +1,33 @@
+
+CHENNAI TIDE DATA - MARCH 30, 2024
+=================================
+
+Total Records: 989
+
+Missing Values: 1
+
+Invalid Timestamps: 0
+
+High RMS Records (>0.1 m): 146
+
+Unusual Forecast Records (+/-2 m): 44
+
+Level Review Records (+/-2 m): 3
+
+Combined Anomaly Records: 150
+
+Timestamp Gaps (>1.5 minutes): 47
+
+Maximum RMS: 2.839
+
+Maximum Level: 20.0
+
+Minimum Level: 0.38
+
+Maximum Forecast30: 18.61
+
+Minimum Forecast30: -2.049
+
+Maximum Forecast300: 20.055
+
+Minimum Forecast300: -1.354

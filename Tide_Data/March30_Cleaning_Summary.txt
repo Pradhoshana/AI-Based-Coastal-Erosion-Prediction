@@ -1,0 +1,17 @@
+
+MARCH 30 TIDE DATA - QUALITY FILTERING SUMMARY
+
+Total Records: 989
+Clean Records: 821
+Suspicious Records: 168
+
+Missing Data Records: 0
+Invalid Timestamps: 0
+High RMS Records: 146
+Unusual Forecast Records: 40
+Level Review Records: 3
+Timestamp Gaps: 47
+
+Note:
+These are screening results, not confirmed sensor failures.
+Thresholds require verification against reliable reference data.
